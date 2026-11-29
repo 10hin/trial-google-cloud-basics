@@ -1,0 +1,15 @@
+FROM golang:1.26-bookworm
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends iproute2 procps strace \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN go install github.com/go-delve/delve/cmd/dlv@v1.26.3
+
+WORKDIR /src/echo
+COPY . .
+RUN go build -gcflags='all=-N -l' -o /usr/local/bin/echo .
+
+ENV GOTRACEBACK=all
+EXPOSE 8080
+ENTRYPOINT ["dlv", "exec", "/usr/local/bin/echo", "--headless", "--listen=127.0.0.1:40000", "--continue", "--accept-multiclient"]
