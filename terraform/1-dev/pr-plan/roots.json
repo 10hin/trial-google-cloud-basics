@@ -6,5 +6,11 @@
   "terraform/1-dev/artifact-repositories": {
     "depends_on": [],
     "gcs_backend": true
+  },
+  "terraform/1-dev/echo": {
+    "depends_on": [
+      "terraform/1-dev/artifact-repositories"
+    ],
+    "gcs_backend": true
   }
 }
