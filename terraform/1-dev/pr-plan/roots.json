@@ -1,6 +1,6 @@
 {
   "terraform/1-dev/pr-plan": {
-    "depends_on": [],
+    "depends_on": ["terraform/1-dev/artifact-repositories"],
     "gcs_backend": true
   },
   "terraform/1-dev/artifact-repositories": {
@@ -9,7 +9,8 @@
   },
   "terraform/1-dev/echo": {
     "depends_on": [
-      "terraform/1-dev/artifact-repositories"
+      "terraform/1-dev/artifact-repositories",
+      "terraform/1-dev/pr-plan"
     ],
     "gcs_backend": true
   }
