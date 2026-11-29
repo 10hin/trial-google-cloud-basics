@@ -6,7 +6,7 @@ Cloud Build が `main` 宛ての PR の作成・更新を検知します。リ�
 
 1. 管理者の認証で `terraform/0-terraform-backends` を適用し、dev・test・prod のプロジェクトと state バケットを作成して、Cloud Build、Cloud Resource Manager、Secret Manager、IAM API を有効にします。
 2. Cloud Build で GitHub リポジトリを第 1 世代の GitHub App 接続として登録します。既定の対象は `10hin/trial-google-cloud-basics` の `main` です。
-3. `terraform -chdir=terraform/1-dev/pr-plan init` と `terraform -chdir=terraform/1-dev/pr-plan apply` を実行します。`github_repository_id` の既定値はこのリポジトリの数値 ID（`1465617894`）です。`apply_project_roles` の既定値は空集合です。自動適用に必要なプロジェクトロールは、このルートの `terraform.tfvars` に指定します。別の state バケットを使う場合は、初期化時に `-backend-config=bucket=...` を渡し、`state_bucket` にも同じ値を指定します。
+3. `terraform/1-dev/artifact-repositories` を適用して `echo` リポジトリを作成します。その後、`terraform -chdir=terraform/1-dev/pr-plan init` と `terraform -chdir=terraform/1-dev/pr-plan apply` を実行します。`github_repository_id` の既定値はこのリポジトリの数値 ID（`1465617894`）です。`apply_project_roles` の既定値は空集合です。自動適用に追加で必要なプロジェクトロールは、このルートの `terraform.tfvars` に指定します。別の state バケットを使う場合は、初期化時に `-backend-config=bucket=...` を渡し、`state_bucket` にも同じ値を指定します。
 4. 対象リポジトリに限定した GitHub の fine-grained PAT を作成します。リポジトリ権限は **Contents: Read-only** と **Pull requests: Read and write** を指定し、Secret Manager の `terraform-pr-plan-github-token` に有効なシークレットバージョンとして登録します。[GitHub のコメント投稿 API](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment)
 5. 後続の PR の対象コミットをレビューし、plan ビルドの成功を確認してからマージします。マージ後は Cloud Build の `terraform-pr-apply` の結果を確認します。
 
@@ -16,9 +16,15 @@ plan と apply の CI リソースは、既存の GCS state プレフィック�
 
 plan と apply は専用サービスアカウントを個別に使います。plan は state を読み取り、ロックを取得せずに実行します。apply は Cloud Build の apply 用サービスアカウントで認証します。このルートを自動適用するには、apply 用サービスアカウントに Cloud Build トリガー、IAM、state バケット IAM、Secret Manager を管理する権限が必要です。トリガーが使うサービスアカウントに対する `iam.serviceAccounts.actAs` と、対象バケットの IAM 管理権限は、管理者がリソース単位で付与できます。[Google Cloud の Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)
 
+## echo の自動適用権限と復旧
+
+`terraform-pr-apply` はプロジェクト内でサービスアカウントを作成し、Cloud Build トリガーを管理できます。作成直後のビルド用アカウントをトリガーに指定できるように、`roles/iam.serviceAccountUser` は dev プロジェクト単位で付与します。プロジェクト IAM で更新できるロールは `roles/logging.logWriter` に制限し、Artifact Registry の管理権限は `asia-northeast1` の `echo` リポジトリに付与します。
+
+既存環境では、この権限追加を含むコミットから管理者の認証で `terraform -chdir=terraform/1-dev/pr-plan apply` を実行します。現在の apply サービスアカウントには、この権限を自分に付与する権限がありません。IAM の反映後、PR #8 の保存済み plan を使う失敗済みの Cloud Build を再試行します。Terraform が plan を古いと判定した場合は、最新の `main` で `echo` ルートを再 plan して適用します。
+
 ## ルートモジュールの登録
 
-[roots.json](roots.json) に `terraform/1-dev/` 配下のルートのリポジトリ相対パスと、登録済みルートへの依存関係を `depends_on` に指定します。現在の登録対象は `terraform/1-dev/pr-plan` です。依存する両方のルートに変更がある場合は依存先から plan し、片方にだけ変更がある場合はそのルートだけを plan します。別ルートの state を参照する plan には、適用済みの出力が使われます。
+[roots.json](roots.json) に `terraform/1-dev/` 配下のルートのリポジトリ相対パスと、登録済みルートへの依存関係を `depends_on` に指定します。登録対象と依存順は `roots.json` で管理します。依存する両方のルートに変更がある場合は依存先から plan し、片方にだけ変更がある場合はそのルートだけを plan します。別ルートの state を参照する plan には、適用済みの出力が使われます。
 
 `gcs_backend: true` を指定したルートでは、初期化時に `state_bucket` を渡します。ルートの追加後は、そのディレクトリ配下のファイル差分が検出対象になります。比較範囲はベースブランチとビルド対象コミットの共通祖先から、ビルド対象コミットまでです。plan の失敗もコメントに含め、ビルドを失敗として記録します。長い結果はルート単位で投稿し、1 ルートの出力が約 48 KB を超える場合はコメント内で省略します。
 
